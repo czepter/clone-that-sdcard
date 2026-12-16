@@ -1,0 +1,69 @@
+# Removable media ingest. Copy the file, set the two paths in the environment or in a .env file:
+#   INGEST_TARGET    host folder that receives the imports (read-write)
+#   INGEST_DATA_DIR  host folder for the config, history and session key
+# Optional: INGEST_BIND (listen address, for example 192.168.1.10), INGEST_PORT (default 8080).
+services:
+  ingest:
+    build: .
+    image: clone-that-sdcard:latest
+    restart: unless-stopped
+    # Jobs get 6 s to record themselves as interrupted after SIGTERM; Docker's default grace is 10 s.
+    stop_grace_period: 15s
+
+    ports:
+      # Bind to a LAN address to keep the UI off other networks. The container port must match ui.port
+      # in config.yaml (default 8080).
+      - "${INGEST_BIND:-0.0.0.0}:${INGEST_PORT:-8080}:8080"
+
+    volumes:
+      - ${INGEST_TARGET:-./target}:/target
+      - ${INGEST_DATA_DIR:-./data}:/data
+      # Device nodes and the udev database (labels, serial numbers). Read-only: the service
+      # never needs to create or change a node.
+      - /dev:/dev:ro
+      - /run/udev:/run/udev:ro
+
+    # Mounting needs root inside the container, which holds only the capabilities listed below.
+    cap_drop: [ALL]
+    cap_add:
+      - SYS_ADMIN     # mount, umount and BLKROSET on the medium
+      - CHOWN         # target.owner, applied after verification
+      - DAC_OVERRIDE  # write into a target folder owned by another user
+    security_opt:
+      # Docker's default AppArmor profile blocks mount() even with SYS_ADMIN.
+      - apparmor=unconfined
+      - no-new-privileges:true
+
+    # The container may open these block devices for reading only. Writing is impossible even if
+    # the code were wrong. Other disks are not reachable, whatever the allow-list says.
+    device_cgroup_rules:
+      - "b 8:* r"    # SCSI, SATA and USB disks (sda to sdp)
+      - "b 65:* r"   # sdq to sdaf and onwards
+      - "b 66:* r"
+      - "b 67:* r"
+      - "b 68:* r"
+      - "b 69:* r"
+      - "b 70:* r"
+      - "b 71:* r"
+      - "b 179:* r"  # MMC and SD card slots (mmcblk)
+      - "b 259:* r"  # extended partition numbers: NVMe and partitions above 15
+
+    read_only: true
+    tmpfs:
+      # Mount points live in /run/ingest/mnt. /run/udev is bind-mounted above and stays visible.
+      # The sizes keep a runaway process from filling the memory of the NAS through them.
+      - /run:mode=755,size=16m
+      - /tmp:size=64m
+    # Copy buffers and the page cache are small; this limit only stops a leak from taking the NAS down.
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+    environment:
+      # Folder names and log times use this time zone, for example Europe/Berlin. Without it they are in UTC.
+      TZ: ${TZ:-UTC}
+      # New files get mode 0664 and folders 0775 so that the target's group can read and write them.
+      INGEST_UMASK: "002"
