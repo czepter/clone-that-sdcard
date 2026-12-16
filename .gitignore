@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+/dev-data/
+# Default folders of compose.yaml
+/data/
+/target/
+.env

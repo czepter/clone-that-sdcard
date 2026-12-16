@@ -1,0 +1,17 @@
+.git
+.gitignore
+.dockerignore
+**/__pycache__
+**/*.pyc
+.pytest_cache
+dev-data
+data
+target
+docs
+tests
+assets
+README.md
+compose.yaml
+Dockerfile
+ui/node_modules
+ui/dist
